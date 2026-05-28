@@ -1,0 +1,21 @@
+{
+  "short_name": "Minesweeper",
+  "name": "PWA Minesweeper Game",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "index.html",
+  "background_color": "#1a1a1a",
+  "display": "standalone",
+  "theme_color": "#0ffff0",
+  "orientation": "portrait"
+}

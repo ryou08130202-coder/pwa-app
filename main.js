@@ -1,154 +1,180 @@
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
+const modeBtn = document.getElementById("modeBtn");
+const resetBtn = document.getElementById("resetBtn");
 
-canvas.width = 360;
-canvas.height = 360;
+// 盤面設定 (9x9のマスに10個の爆弾)
+const boardSize = 9;
+const bombCount = 10;
+const cellSize = 40;
+canvas.width = boardSize * cellSize;
+canvas.height = boardSize * cellSize;
 
-const size = 3;
-const cell = canvas.width / size;
+let grid = [];
+let gameOver = false;
+let gameClear = false;
+let inputMode = "reveal"; // "reveal"(掘る) または "flag"(旗)
 
-// ★ 正解の魔方陣（ベース）
-const solution = [
-  [8, 1, 6],
-  [3, 5, 7],
-  [4, 9, 2]
-];
+// ゲームの初期化
+function initGame() {
+  gameOver = false;
+  gameClear = false;
+  grid = [];
 
-// 初期状態の空の盤面を作る
-let grid = [
-  [null, null, null],
-  [null, null, null],
-  [null, null, null]
-];
-
-// 1〜9の数字のうち、ランダムに4つだけ最初から表示させる
-let count = 0;
-while (count < 4) {
-  const y = Math.floor(Math.random() * 3);
-  const x = Math.floor(Math.random() * 3);
-
-  // まだ数字が置かれていない場所なら、正解の数字をコピーする
-  if (grid[y][x] === null) {
-    grid[y][x] = solution[y][x];
-    count++;
+  // 1. 空の盤面を作る
+  for (let y = 0; y < boardSize; y++) {
+    grid[y] = [];
+    for (let x = 0; x < boardSize; x++) {
+      grid[y][x] = { isBomb: false, count: 0, revealed: false, flagged: false };
+    }
   }
+
+  // 2. 爆弾をランダムに配置する
+  let placedBombs = 0;
+  while (placedBombs < bombCount) {
+    const y = Math.floor(Math.random() * boardSize);
+    const x = Math.floor(Math.random() * boardSize);
+    if (!grid[y][x].isBomb) {
+      grid[y][x].isBomb = true;
+      placedBombs++;
+    }
+  }
+
+  // 3. 各マスの周囲にある爆弾の数を計算する
+  for (let y = 0; y < boardSize; y++) {
+    for (let x = 0; x < boardSize; x++) {
+      if (grid[y][x].isBomb) continue;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const ny = y + dy;
+          const nx = x + dx;
+          if (ny >= 0 && ny < boardSize && nx >= 0 && nx < boardSize) {
+            if (grid[ny][nx].isBomb) count++;
+          }
+        }
+      }
+      grid[y][x].count = count;
+    }
+  }
+  draw();
 }
 
-let isComplete = false;
-let glow = 0;
-
-// -------------------------------
-// 描画
-// -------------------------------
+// 画面の描画処理
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  ctx.strokeStyle = "#0ff";
-  ctx.lineWidth = 3;
+  for (let y = 0; y < boardSize; y++) {
+    for (let x = 0; x < boardSize; x++) {
+      const cell = grid[y][x];
+      const px = x * cellSize;
+      const py = y * cellSize;
 
-  for (let i = 1; i < size; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * cell, 0);
-    ctx.lineTo(i * cell, canvas.height);
-    ctx.stroke();
+      // マスの背景色
+      if (cell.revealed) {
+        ctx.fillStyle = cell.isBomb ? "#ff4d4d" : "#444";
+      } else {
+        ctx.fillStyle = "#666";
+      }
+      ctx.fillRect(px + 1, py + 1, cellSize - 2, cellSize - 2);
 
-    ctx.beginPath();
-    ctx.moveTo(0, i * cell);
-    ctx.lineTo(canvas.width, i * cell);
-    ctx.stroke();
-  }
+      // 文字やアイコンの描画
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "20px sans-serif";
 
-  ctx.font = "48px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const val = grid[y][x];
-      if (val !== null) {
-        ctx.fillStyle = "#fff";
-        ctx.fillText(val, x * cell + cell / 2, y * cell + cell / 2);
+      if (cell.revealed) {
+        if (cell.isBomb) {
+          ctx.fillText("💣", px + cellSize / 2, py + cellSize / 2);
+        } else if (cell.count > 0) {
+          const colors = ["", "#00ffff", "#00ff00", "#ff00ff", "#ffff00", "#ff0000"];
+          ctx.fillStyle = colors[cell.count] || "#ffffff";
+          ctx.fillText(cell.count, px + cellSize / 2, py + cellSize / 2);
+        }
+      } else if (cell.flagged) {
+        ctx.fillText("🚩", px + cellSize / 2, py + cellSize / 2);
       }
     }
   }
 
-  if (isComplete) {
-    glow += 0.3;
-    const alpha = Math.sin(glow) * 0.5 + 0.5;
-
-    ctx.save();
-    ctx.strokeStyle = `rgba(255,255,0,${alpha})`;
-    ctx.shadowColor = "#ff0";
-    ctx.shadowBlur = 25;
-    ctx.lineWidth = 6;
-    ctx.strokeRect(0, 0, canvas.width, canvas.height);
-    ctx.restore();
-
-    ctx.font = "bold 40px sans-serif";
-    ctx.fillStyle = `rgba(255,255,0,${alpha})`;
-    ctx.fillText("🎉 おめでとう！ 🎉", canvas.width / 2, canvas.height / 2);
+  // ゲーム終了時のメッセージ表示
+  if (gameOver || gameClear) {
+    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = gameClear ? "#ffff00" : "#ff3333";
+    ctx.font = "bold 30px sans-serif";
+    ctx.fillText(gameClear ? "🎉 CLEAR! 🎉" : "💥 GAME OVER 💥", canvas.width / 2, canvas.height / 2);
   }
 }
 
-// -------------------------------
-// 魔法陣チェック
-// -------------------------------
-function isMagicSquare() {
-  const target = 15;
+// 空白マスを連鎖して開ける（再帰処理）
+function revealCell(y, x) {
+  if (y < 0 || y >= boardSize || x < 0 || x >= boardSize) return;
+  const cell = grid[y][x];
+  if (cell.revealed || cell.flagged) return;
 
-  if (!grid.flat().every(n => n !== null)) return false;
+  cell.revealed = true;
 
-  const sums = [];
-
-  for (let y = 0; y < size; y++) {
-    sums.push(grid[y][0] + grid[y][1] + grid[y][2]);
+  if (cell.count === 0 && !cell.isBomb) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        revealCell(y + dy, x + dx);
+      }
+    }
   }
-
-  for (let x = 0; x < size; x++) {
-    sums.push(grid[0][x] + grid[1][x] + grid[2][x]);
-  }
-
-  sums.push(grid[0][0] + grid[1][1] + grid[2][2]);
-  sums.push(grid[0][2] + grid[1][1] + grid[2][0]);
-
-  return sums.every(s => s === target);
 }
 
-// -------------------------------
-// クリック入力
-// -------------------------------
+// クリア条件のチェック
+function checkWin() {
+  for (let y = 0; y < boardSize; y++) {
+    for (let x = 0; x < boardSize; x++) {
+      if (!grid[y][x].isBomb && !grid[y][x].revealed) return false;
+    }
+  }
+  return true;
+}
+
+// マスクリック時のイベント
 canvas.addEventListener("click", (e) => {
-  if (isComplete) return;
+  if (gameOver || gameClear) return;
 
   const rect = canvas.getBoundingClientRect();
-  const x = Math.floor((e.clientX - rect.left) / cell);
-  const y = Math.floor((e.clientY - rect.top) / cell);
+  const x = Math.floor((e.clientX - rect.left) / (rect.width / boardSize));
+  const y = Math.floor((e.clientY - rect.top) / (rect.height / boardSize));
 
-  const num = prompt("数字を入力 (1〜9)");
-  const n = Number(num);
+  const cell = grid[y][x];
 
-  if (n >= 1 && n <= 9) {
-    grid[y][x] = n;
-
-    if (isMagicSquare()) {
-      isComplete = true;
-      animate();
+  if (inputMode === "reveal") {
+    if (cell.flagged || cell.revealed) return;
+    if (cell.isBomb) {
+      gameOver = true;
+      grid.flat().forEach(c => { if (c.isBomb) c.revealed = true; });
+    } else {
+      revealCell(y, x);
+      if (checkWin()) gameClear = true;
     }
+  } else if (inputMode === "flag") {
+    if (!cell.revealed) {
+      cell.flagged = !cell.flagged;
+    }
+  }
+  draw();
+});
 
-    draw();
+// モード切り替えボタンの動作
+modeBtn.addEventListener("click", () => {
+  if (inputMode === "reveal") {
+    inputMode = "flag";
+    modeBtn.textContent = "モード: 旗 🚩";
+    modeBtn.style.background = "#ff4d4d";
+  } else {
+    inputMode = "reveal";
+    modeBtn.textContent = "モード: 掘る ⛏️";
+    modeBtn.style.background = "#0ff";
   }
 });
 
-// -------------------------------
-// アニメーションループ
-// -------------------------------
-function animate() {
-  function loop() {
-    if (!isComplete) return;
-    draw();
-    requestAnimationFrame(loop);
-  }
-  loop();
-}
+resetBtn.addEventListener("click", initGame);
 
-draw();
+// ゲーム開始
+initGame();
